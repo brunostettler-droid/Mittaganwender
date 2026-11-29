@@ -2397,9 +2397,9 @@ clone.style.transform='none';clone.style.margin='0';
   button.onclick=()=>selectWeekPlan(Number(button.dataset.weekPlan)-1);
  });
  save.onclick=async()=>{
-  save.disabled=true;show('Farbige PDF wird erstellt …');
+  save.disabled=true;show('Farbige PDF und Druckversion werden erstellt …');
   try{
-   await document.getElementById('savePdf').onclick();
+   await document.getElementById('downloadBothPdfs').onclick();
    show('');
   }catch(error){show('PDF konnte nicht erstellt werden. '+error.message)}
   finally{save.disabled=false}
