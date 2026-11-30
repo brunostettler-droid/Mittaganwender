@@ -2103,11 +2103,21 @@ clone.style.transform='none';clone.style.margin='0';
    const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
    for(let i=0;i<pixels.data.length;i+=4){const grey=Math.round(.2126*pixels.data[i]+.7152*pixels.data[i+1]+.0722*pixels.data[i+2]);pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=grey}ctx.putImageData(pixels,0,0);
   }
-  if(onCanvas)await onCanvas(canvas);
   const pdf=await PDFLib.PDFDocument.create();const page=pdf.addPage([841.89,595.28]);
   const img=await pdf.embedPng(canvas.toDataURL('image/png'));
   const margin=12,scale=Math.min((page.getWidth()-2*margin)/img.width,(page.getHeight()-2*margin)/img.height),width=img.width*scale,height=img.height*scale;
   page.drawImage(img,{x:(page.getWidth()-width)/2,y:page.getHeight()-margin-height,width,height});
+  let jpgPage=null,jpgContext=null;
+  if(onCanvas){
+   const pixelScale=canvas.width/width;
+   jpgPage=document.createElement('canvas');
+   jpgPage.width=Math.round(page.getWidth()*pixelScale);jpgPage.height=Math.round(page.getHeight()*pixelScale);
+   jpgContext=jpgPage.getContext('2d',{colorSpace:'srgb'});
+   jpgContext.scale(pixelScale,pixelScale);jpgContext.fillStyle='#fff';
+   jpgContext.fillRect(0,0,page.getWidth(),page.getHeight());
+   jpgContext.drawImage(canvas,(page.getWidth()-width)/2,margin,width,height);
+  }
+
   if(mode!=='print'){
    const currentWeek=typeof selectedWeek!=='undefined'?selectedWeek:null;
    const weekValue=currentWeek?String(currentWeek.getFullYear())+'-'+String(currentWeek.getMonth()+1).padStart(2,'0')+'-'+String(currentWeek.getDate()).padStart(2,'0'):document.getElementById('weekFrom')?.value;
@@ -2118,7 +2128,16 @@ clone.style.transform='none';clone.style.margin='0';
    page.drawLine({start:{x:12,y:2},end:{x:12+labelWidth,y:2},thickness:.4,color:PDFLib.rgb(.18,.18,.18)});
    const annotation=pdf.context.register(pdf.context.obj({Type:'Annot',Subtype:'Link',Rect:[12,1,12+labelWidth,11],Border:[0,0,0],A:{Type:'Action',S:'URI',URI:PDFLib.PDFString.of(printUrl.href)}}));
    page.node.set(PDFLib.PDFName.of('Annots'),pdf.context.obj([annotation]));
+   if(jpgContext){
+    jpgContext.font='7px Arial';jpgContext.fillStyle='rgb(46,46,46)';
+    jpgContext.textBaseline='alphabetic';jpgContext.fillText(label,12,page.getHeight()-3);
+    jpgContext.strokeStyle='rgb(46,46,46)';jpgContext.lineWidth=.4;
+    jpgContext.beginPath();jpgContext.moveTo(12,page.getHeight()-2);
+    jpgContext.lineTo(12+labelWidth,page.getHeight()-2);jpgContext.stroke();
+   }
+
   }
+  if(onCanvas)await onCanvas(jpgPage);
   pdf.setTitle(mode==='print'?'Mittagsmenu – Druckversion':'Mittagsmenu – Schwarze Ansicht');
   return new Blob([await pdf.save()],{type:'application/pdf'});
  }
@@ -2130,7 +2149,7 @@ clone.style.transform='none';clone.style.margin='0';
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    let jpg=null;
    const captureJpg=includeJpg?async canvas=>{
-    jpg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+    jpg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',1));
     if(!jpg)throw Error('Das JPG konnte nicht erstellt werden.');
    }:null;
    status.textContent='Schwarze Ansicht wird erstellt …';const dark=mode!=='print'?await createPdf('screen',captureJpg):null;
