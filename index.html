@@ -2013,7 +2013,7 @@ prepareMonochromeHeads();
   return new Blob([await pdf.save()],{type:'application/pdf'});
  }
 
- async function createPdf(mode){
+ async function createPdf(mode,onCanvas){
   if(mode==='print')return createApprovedPrintPdf();
   const paper=document.getElementById('paper');
   const paperRect=paper.getBoundingClientRect(),paperScale=paper.clientWidth/paperRect.width;
@@ -2103,6 +2103,7 @@ clone.style.transform='none';clone.style.margin='0';
    const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
    for(let i=0;i<pixels.data.length;i+=4){const grey=Math.round(.2126*pixels.data[i]+.7152*pixels.data[i+1]+.0722*pixels.data[i+2]);pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=grey}ctx.putImageData(pixels,0,0);
   }
+  if(onCanvas)await onCanvas(canvas);
   const pdf=await PDFLib.PDFDocument.create();const page=pdf.addPage([841.89,595.28]);
   const img=await pdf.embedPng(canvas.toDataURL('image/png'));
   const margin=12,scale=Math.min((page.getWidth()-2*margin)/img.width,(page.getHeight()-2*margin)/img.height),width=img.width*scale,height=img.height*scale;
@@ -2121,24 +2122,30 @@ clone.style.transform='none';clone.style.margin='0';
   pdf.setTitle(mode==='print'?'Mittagsmenu – Druckversion':'Mittagsmenu – Schwarze Ansicht');
   return new Blob([await pdf.save()],{type:'application/pdf'});
  }
- async function downloadPdfs(mode='both'){
+ async function downloadPdfs(mode='both',includeJpg=false){
   button.disabled=true;status.replaceChildren();
   try{
    document.activeElement?.blur();if(typeof preparePrint==='function')preparePrint();
    await document.fonts.ready;if(typeof pdfLogoMask!=='undefined')await pdfLogoMask.decode();
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-   status.textContent='Schwarze Ansicht wird erstellt …';const dark=mode!=='print'?await createPdf('screen'):null;
+   let jpg=null;
+   const captureJpg=includeJpg?async canvas=>{
+    jpg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+    if(!jpg)throw Error('Das JPG konnte nicht erstellt werden.');
+   }:null;
+   status.textContent='Schwarze Ansicht wird erstellt …';const dark=mode!=='print'?await createPdf('screen',captureJpg):null;
    status.textContent='Schwarz-weisse Druckversion wird erstellt …';const white=mode!=='screen'?await createPdf('print'):null;
-   urls.forEach(URL.revokeObjectURL);urls=[];status.textContent=mode==='both'?'Beide PDFs sind bereit. Falls ein Download fehlt, hier nochmals anklicken: ':'PDF ist bereit. Erneut herunterladen: ';
+   urls.forEach(URL.revokeObjectURL);urls=[];status.textContent=includeJpg?'Beide PDFs und das JPG sind bereit. Falls ein Download fehlt, hier nochmals anklicken: ':mode==='both'?'Beide PDFs sind bereit. Falls ein Download fehlt, hier nochmals anklicken: ':'PDF ist bereit. Erneut herunterladen: ';
    const date=typeof state!=='undefined'?state.start:'';
-   for(const [blob,label,suffix] of [[dark,'Schwarze Ansicht','Ansicht'],[white,'Druckversion','Druck']].filter(([blob])=>blob)){
-    const filename='Wochenplan-'+(weekCycle.selected+1)+(suffix==='Druck'?'-druck':'')+'.pdf';const file=new File([blob],filename,{type:'application/pdf'});const url=URL.createObjectURL(file);urls.push(url);const link=document.createElement('a');link.href=url;link.download=file.name;link.type=file.type;link.setAttribute('data-downloadurl',file.type+':'+file.name+':'+url);link.textContent=label;link.style.marginRight='12px';status.append(link);link.click();await new Promise(resolve=>setTimeout(resolve,1200));
+   for(const [blob,label,suffix] of [[dark,'Schwarze Ansicht','Ansicht'],[white,'Druckversion','Druck'],[jpg,'Schwarzer Plan als JPG','JPG']].filter(([blob])=>blob)){
+    const filename='Wochenplan-'+(weekCycle.selected+1)+(suffix==='Druck'?'-druck':'')+(suffix==='JPG'?'.jpg':'.pdf');const file=new File([blob],filename,{type:suffix==='JPG'?'image/jpeg':'application/pdf'});const url=URL.createObjectURL(file);urls.push(url);const link=document.createElement('a');link.href=url;link.download=file.name;link.type=file.type;link.setAttribute('data-downloadurl',file.type+':'+file.name+':'+url);link.textContent=label;link.style.marginRight='12px';status.append(link);link.click();await new Promise(resolve=>setTimeout(resolve,1200));
    }
 
   }catch(error){status.textContent='PDF konnte nicht erstellt werden: '+(error?.message||'Der Browser konnte die Grafik nicht verarbeiten. Bitte die Seite neu laden und nochmals versuchen.')}
   finally{button.disabled=false}
  };
  button.onclick=()=>downloadPdfs();
+ window.downloadWeeklyPlanFiles=()=>downloadPdfs('both',true);
  anchor.onclick=()=>downloadPdfs('screen');
  const printButton=document.getElementById('savePrintPdf');if(printButton)printButton.onclick=()=>downloadPdfs('print');
 })();
@@ -2397,9 +2404,9 @@ clone.style.transform='none';clone.style.margin='0';
   button.onclick=()=>selectWeekPlan(Number(button.dataset.weekPlan)-1);
  });
  save.onclick=async()=>{
-  save.disabled=true;show('Farbige PDF und Druckversion werden erstellt …');
+  save.disabled=true;show('Beide PDFs und das JPG werden erstellt …');
   try{
-   await document.getElementById('downloadBothPdfs').onclick();
+   await window.downloadWeeklyPlanFiles();
    show('');
   }catch(error){show('PDF konnte nicht erstellt werden. '+error.message)}
   finally{save.disabled=false}
